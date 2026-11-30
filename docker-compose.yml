@@ -1,0 +1,98 @@
+name: shopmind
+
+services:
+  backend:
+    image: shopmind-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-${DASHSCOPE_API_KEY:-}}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://dashscope.aliyuncs.com/apps/anthropic}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-qwen3.7-flash}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3.7-text-embedding-flash}
+      RERANK_MODEL: ${RERANK_MODEL:-qwen3.7-text-rerank}
+      RERANK_URL: ${RERANK_URL:-https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn/v1}
+      SILICONFLOW_EMBEDDING_MODEL: ${SILICONFLOW_EMBEDDING_MODEL:-BAAI/bge-m3}
+      INTENT_EMBEDDING_PROVIDER: ${INTENT_EMBEDDING_PROVIDER:-auto}
+      RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-auto}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-shopmind-local}@redis:6379/0
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: '8000'
+      CHROMA_PERSIST_DIRECTORY: /app/data/chroma
+      ECHOMIND_SKILLS_DIR: /app/skills
+      MCP_SERVERS_CONFIG: /app/config/mcp_servers.json
+      MCP_EXTERNAL_ENABLED: ${MCP_EXTERNAL_ENABLED:-true}
+      EVAL_BASELINE_PATH: /app/data/eval/baseline.json
+      PROMETHEUS_PORT: '9100'
+    ports:
+      - '127.0.0.1:8000:8000'
+    volumes:
+      - backend-data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
+
+  frontend:
+    image: shopmind-frontend:local
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - '127.0.0.1:5173:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '127.0.0.1:6380:6379'
+    command: ['redis-server', '--appendonly', 'yes', '--requirepass', '${REDIS_PASSWORD:-shopmind-local}']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD:-shopmind-local}', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  chromadb:
+    image: chromadb/chroma:0.5.23
+    ports:
+      - '127.0.0.1:8001:8000'
+    environment:
+      IS_PERSISTENT: 'TRUE'
+      ANONYMIZED_TELEMETRY: 'FALSE'
+    volumes:
+      - chromadb-data:/chroma/chroma
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  prometheus:
+    image: prom/prometheus:latest
+    command: ['--config.file=/etc/prometheus/prometheus.yml']
+    ports:
+      - '127.0.0.1:9090:9090'
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+volumes:
+  backend-data:
+  redis-data:
+  chromadb-data:
+  prometheus-data:

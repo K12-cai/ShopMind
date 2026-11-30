@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+!.env.example
+# Generated files and runtime data
+**/__pycache__/
+*.py[cod]
+**/.venv/
+**/.pytest_cache/
+**/node_modules/
+**/dist/
+**/data/
+**/logs/
+*.sqlite3
+*.log
+**/.idea/
+**/.vscode/
+*.egg-info/
+.DS_Store
